@@ -15,6 +15,7 @@ test('claudeOptions: aliases, full ids, suffixes; unknown models have none', () 
   assert.deepEqual(claudeOptions(''), claudeOptions('opus'));
   assert.deepEqual(claudeOptions(undefined), claudeOptions('opus'));
   assert.deepEqual(ids(claudeOptions('claude-fable-5-2')), ['effort', 'fastMode', 'ultracode']);
+  assert.deepEqual(ids(claudeOptions('claude-opus-5-6')), ['effort', 'fastMode', 'ultracode']);
   assert.deepEqual(ids(claudeOptions('fable')), ['effort', 'fastMode', 'ultracode']);
   assert.deepEqual(ids(claudeOptions('sonnet')), ['effort', 'ultracode']);
   assert.deepEqual(ids(claudeOptions('claude-opus-4-7[1m]')), ['effort', 'fastMode']);

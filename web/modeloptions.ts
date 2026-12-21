@@ -40,6 +40,7 @@ const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Claude's options per model (T3 Code's manifest profiles). Keys are Claude Code's model ids and aliases. */
 const CLAUDE: Record<string, OptionDescriptor[]> = {
+  'opus-5-6': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
   'opus-5-5': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
   'fable-5-2': [reasoning(ALL, 'medium'), FAST, ULTRACODE],
   'fable-5': [reasoning(ALL, 'medium'), ULTRACODE],
