@@ -200,9 +200,9 @@ class FillActivity : ComponentActivity() {
         if (Passwords.cacheAgeMs() >= FillMemory.FRESH_MS) Passwords.api(this)?.let { a -> withTimeoutOrNull(4_000) { runCatching { Passwords.refreshVault(this@FillActivity, a, slug) } } }
         val item = Passwords.item(slug, id) ?: throw IllegalStateException(tr("This login is gone from the vault."))
         val site = FillMemory.siteOf(domain, pkg)
-        val held = Passwords.key(slug)?.takeIf { FillMemory.canSkip(FillMemory.last, site, slug, id, System.currentTimeMillis()) }
+        val held = Passwords.key(slug)?.takeIf { FillMemory.canSkip(FillMemory.last, site, slug, id, FillMemory.now()) }
         val title = PwMatch.displayTitle(item.title, item.urls)
-        val key = held ?: Passwords.unlock(listOf(slug), tr("Fill {title}", "title" to title), tr("into {target}", "target" to target), holdMs = FillMemory.HOLD_MS)[slug]
+        val key = held ?: Passwords.unlock(listOf(slug), tr("Fill {title}", "title" to title), tr("into {target}", "target" to target), holdMs = FillMemory.HOLD_MS, fill = true)[slug]
         val s = Passwords.secrets(slug, item, key)
         val code = s.otp?.let { runCatching { Totp.code(it) }.getOrNull() }
         val result = Intent()
@@ -214,7 +214,8 @@ class FillActivity : ComponentActivity() {
             if (code == null) throw IllegalStateException(tr("{title} has no one-time code.", "title" to title))
             @Suppress("DEPRECATION")
             val b = Dataset.Builder(row(this, title, s.username.orEmpty(), "", false))
-            ids(OTP).orEmpty().forEach { @Suppress("DEPRECATION") b.setValue(it, AutofillValue.forText(code)) }  // i18n-ignore: annotation
+            val otp = ids(OTP).orEmpty()
+            otp.zip(Fields.codeValues(otp.size, code)).forEach { (id, v) -> @Suppress("DEPRECATION") b.setValue(id, AutofillValue.forText(v)) }  // i18n-ignore: annotation
             result.putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build())
         } else {
             if (s.username.isNullOrEmpty() && s.password.isNullOrEmpty()) throw IllegalStateException(tr("{title} has no username or password.", "title" to title))
@@ -224,13 +225,13 @@ class FillActivity : ComponentActivity() {
             fun put(ids: List<AutofillId>?, v: String?) { if (v.isNullOrEmpty()) return; ids.orEmpty().forEach { @Suppress("DEPRECATION") b.setValue(it, AutofillValue.forText(v)); any = true } }  // i18n-ignore: annotation
             put(ids(USER), s.username)
             put(ids(PASS), s.password)
-            put(ids(OTP), code)
+            if (code != null) ids(OTP).orEmpty().let { otp -> otp.zip(Fields.codeValues(otp.size, code)).forEach { (id, v) -> @Suppress("DEPRECATION") b.setValue(id, AutofillValue.forText(v)); any = true } }  // i18n-ignore: annotation
             if (!any) throw IllegalStateException(tr("Nothing of {title} fits these fields.", "title" to title))
             result.putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build())
         }
         if (mode != CREDENTIAL) result.putExtra(AutofillManager.EXTRA_CLIENT_STATE, Bundle().apply { putString(STATE_VAULT, slug); putString(STATE_ITEM, id) })
         // This sign-in's memory (the next page ranks it first, no new prompt in 90 s), the ranking here and on the server.
-        FillMemory.record(site, slug, id, System.currentTimeMillis(), unlocked = held == null)
+        FillMemory.record(site, slug, id, FillMemory.now(), unlocked = held == null)
         Passwords.recordUse(this, slug, id, domain ?: pkg)
         Passwords.sendUsed(this, slug, id)
         // The code also into the clipboard (a code page, or a password page of a login with 2FA), cleared after 90 s.
@@ -282,7 +283,7 @@ class FillActivity : ComponentActivity() {
                 // earlier page would have (no prompt in the demo), so the live codes show.
                 dev.taskdesk.mobile.Demo.lists = true
                 dev.taskdesk.mobile.Pairing.load(this@FillActivity)?.let { pr -> runCatching { Passwords.refresh(this@FillActivity, dev.taskdesk.mobile.api.Api(pr)) } }
-                if (codeOnly) runCatching { Passwords.unlock(Passwords.list.value?.vaults.orEmpty().filter { it.keep != null }.map { it.slug }, "", "", holdMs = FillMemory.HOLD_MS) }
+                if (codeOnly) runCatching { Passwords.unlock(Passwords.list.value?.vaults.orEmpty().filter { it.keep != null }.map { it.slug }, "", "", holdMs = FillMemory.HOLD_MS, fill = true) }
             }
             // The list: the newest copy from the server behind the cached one.
             else Passwords.api(this@FillActivity)?.let { a -> runCatching { Passwords.refresh(this@FillActivity, a) } }
@@ -290,7 +291,7 @@ class FillActivity : ComponentActivity() {
         }
         val site = remember(domain, pkg) { domain?.let { PwMatch.registrableOrNull(it) ?: it } ?: target }
         val all = remember(list, loaded, pkg, domain) {
-            val recent = FillMemory.recent(FillMemory.last, FillMemory.siteOf(domain, pkg), System.currentTimeMillis())
+            val recent = FillMemory.recent(FillMemory.last, FillMemory.siteOf(domain, pkg), FillMemory.now())
             val got = Passwords.logins(pkg, domain).filter { !codeOnly || "otp" in it.item.has }
             // The login picked on this site a moment ago (the sign-in's earlier page) first.
             FillMemory.first(got, recent?.vault, recent?.item)

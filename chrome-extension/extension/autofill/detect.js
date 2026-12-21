@@ -22,7 +22,7 @@
   const NEWSLETTER_RE = /newsletter|subscribe|abonnieren|stay in touch|updates per e-?mail/i
   // Only codes from an authenticator app are filled by themselves (Keyguard's rule): a code sent by SMS or email, a
   // backup code or a setup page gets nothing, because a wrong code there counts as a failed try.
-  const AUTHENTICATOR_RE = /authenticator|authentication app|auth(enticator)?.?app|totp|google authenticator|two-factor app|2fa app|authentifizierungs-?app|authenticator-app|code generator|codegenerator|app de autenticaci|application d.authentification/i
+  const AUTHENTICATOR_RE = /authenticator|authentication app|auth(enticator)?.?app|totp|google authenticator|two-factor app|2fa app|one.?time.?pass(word|code) app|(otp|mfa|2fa|verification|authentication) application|authentifizierungs-?app|authenticator-app|code generator|codegenerator|app de autenticaci|application d.authentification/i
   const OTHER_CODE_RE = /\bsms\b|text message|texted|we sent|sent to|gesendet|per e-?mail|e-?mail(ed)? (you|to)|by e-?mail|by phone|phone call|anruf|backup|recovery|wiederherstell|set ?up|einrichten|scan (the |this )?qr|qr.?code|payment|zahlung|card|karte|cvc|cvv/i
 
   // Button words (Keyguard, KeePassXC, 1Password's release notes): a sign-in or next step, never one of these.
@@ -290,12 +290,25 @@
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   /**
+   * Before a step goes out: the tab is shown (up to 20 s; the app's unlock question can cover Chrome for a moment, and a
+   * site's bot check runs only in a shown page), and a bot check that puts its token into the form by itself
+   * (Cloudflare Turnstile, as on Auth0's sign-in) has done so (up to 10 s). Sent without the token, the site answers 400
+   * and shows the step again. After the waits the step goes out as before.
+   */
+  async function ready(field) {
+    for (let i = 0; document.visibilityState === 'hidden' && i < 200; i++) await wait(100)
+    const token = () => (field.form || document).querySelector('input[name="cf-turnstile-response"]')
+    for (let i = 0; token() && !token().value && i < 100; i++) await wait(100)
+  }
+  /**
    * Sends the step: the sign-in button's click, else form.requestSubmit() (which runs the page's checks and handlers),
-   * never form.submit(). Waits 150 ms first (React takes in the values), and up to 1 s for a disabled button to turn on.
+   * never form.submit(). Waits 150 ms first (React takes in the values), then for the page (ready), and up to 1 s for a
+   * disabled button to turn on.
    * Returns 'clicked', 'requested', 'elsewhere' (the form posts to another site: filled, not sent) or 'none'.
    */
   async function send(field, site) {
     await wait(150)
+    await ready(field)
     const block = blockOf(field)
     let b = submitButton(field, block)
     for (let i = 0; b && (b.disabled || b.getAttribute('aria-disabled') === 'true') && i < 10; i++) { await wait(100); b = submitButton(field, block) }

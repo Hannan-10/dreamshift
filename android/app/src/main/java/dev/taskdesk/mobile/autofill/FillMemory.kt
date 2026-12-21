@@ -21,6 +21,9 @@ object FillMemory {
     /** A one-time code copied by a fill stays in the clipboard this long. */
     const val CLIP_MS = 90_000L
 
+    /** The clock of these times: monotonic, so a change of the phone's clock cannot stretch or cut a window. */
+    fun now(): Long = android.os.SystemClock.elapsedRealtime()
+
     /** The last fill: `unlockedAt` is the time of its fingerprint (a fill without a prompt keeps the earlier one). */
     data class Last(val site: String, val vault: String, val item: String, val filledAt: Long, val unlockedAt: Long)
 

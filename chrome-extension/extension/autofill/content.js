@@ -48,7 +48,14 @@
     scans++
     if (!s.kind || s.kind === 'signup' || s.kind === 'change') {
       if (ui.shown() === 'prompt') ui.hide()
-      if (!s.kind && flow) void ask({ op: 'page', kind: null })
+      // Nothing to fill here: after the last step, or once the sign-in ended, the status line goes (it stayed on
+      // "Signing in…" over Microsoft's "Stay signed in?" and Google's next page).
+      if (!s.kind && flow) {
+        void ask({ op: 'page', kind: null }).then((r) => {
+          if (!r?.flow) flow = false
+          if ((!r?.flow || r.done) && ui.shown() === 'busy') ui.hide()
+        })
+      }
       return
     }
     if (flow && ui.shown() === 'busy') ui.advance(s.kind)

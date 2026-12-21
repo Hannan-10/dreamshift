@@ -1513,7 +1513,7 @@ function autofillOf() {
       });
       return { status: res.status, body: await res.json().catch(() => ({})) };
     },
-    unlock: MAC ? autofillHost.helperUnlock(runLoginsHelper) : async (a) => (await deviceOf(where)?.openKeep(a)) ?? null,
+    unlock: MAC ? autofillHost.helperUnlock(runLoginsHelper) : autofillHost.frontBack(() => win, async (a) => (await deviceOf(where)?.openKeep(a)) ?? null),
     kid: () => autofillHost.kidOf(MAC ? macLoginsKey() : deviceOf(where)?.publicKey()),
     port: () => relayPort,
     users: autofillUsers(),

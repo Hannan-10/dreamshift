@@ -298,3 +298,33 @@ test('after one yes the picker names every account of that protected vault, from
   void b;
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Windows and Linux: after the unlock the app\'s window goes back as it was, Chrome stays in front (frontBack)', async () => {
+  assert.equal(afh.backStep(null), null, 'no window');
+  assert.equal(afh.backStep({ focused: true, visible: true, minimized: false }), null, 'the person was in the app: it stays');
+  assert.equal(afh.backStep({ focused: false, visible: true, minimized: false }), 'blur', 'behind the browser: the focus goes back');
+  assert.equal(afh.backStep({ focused: false, visible: false, minimized: true }), 'minimize', 'minimized (also counted as not visible)');
+  assert.equal(afh.backStep({ focused: false, visible: false, minimized: false }), 'hide', 'in the tray');
+  const fake = (state) => {
+    const calls = [];
+    const w = { ...state, isDestroyed: () => false, isFocused: () => state.focused, isVisible: () => state.visible, isMinimized: () => state.minimized };
+    for (const k of ['blur', 'minimize', 'hide']) w[k] = () => calls.push(k);
+    return { w, calls };
+  };
+  // The question brings the window forward (deviceFront) while it runs; afterwards it goes back, after an answer and after an error.
+  for (const [state, want] of [[{ focused: false, visible: true, minimized: false }, ['blur']], [{ focused: false, visible: false, minimized: false }, ['hide']], [{ focused: true, visible: true, minimized: false }, []]]) {
+    const { w, calls } = fake(state);
+    const yes = afh.frontBack(() => w, async (a) => {
+      Object.assign(state, { focused: true, visible: true });
+      return { bank: a.title };
+    });
+    assert.deepEqual(await yes({ title: 't' }), { bank: 't' }, 'the unlock\'s answer comes through');
+    assert.deepEqual(calls, want);
+  }
+  const { w, calls } = fake({ focused: false, visible: true, minimized: false });
+  await assert.rejects(afh.frontBack(() => w, async () => {
+    throw new Error('x');
+  })({}), /x/);
+  assert.deepEqual(calls, ['blur'], 'also after an error');
+  assert.equal(await afh.frontBack(() => null, async () => null)({}), null, 'no window: nothing to do');
+});

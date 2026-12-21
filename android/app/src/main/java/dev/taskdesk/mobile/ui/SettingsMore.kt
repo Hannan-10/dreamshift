@@ -697,14 +697,14 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () 
             Panel {
                 CellRow(tr(P.PHONE), sub = if (web.phone) null else tr("Not set up yet"), lead = { Icon(LineIcons.Phone, tr("Phone"), Modifier.size(18.dp), tint = p.inkMuted) }) {
                     IconCell(null, null); IconCell(null, null)
-                    if (web.phone) IconCell(tr("Set up: opens your vaults with Face ID and approves"), LineIcons.Fingerprint) else IconCell(null, null)
+                    if (web.phone) IconCell(tr("Set up: opens your vaults with your fingerprint and approves"), LineIcons.Fingerprint) else IconCell(null, null)
                     Spacer(Modifier.width(40.dp))
                 }
                 // Not set up yet: this phone is where it happens, so the row sets it up itself (the same as Website logins › Set up).
                 if (!web.phone) {
                     val busy by vm.busy.collectAsState()
                     Row(Modifier.padding(start = 32.dp)) {
-                        TextButton(enabled = busy == null, onClick = { vm.setUpLogins(false) }) {
+                        TextButton(enabled = busy == null, onClick = { vm.setUpLogins(false, reload) }) {
                             if (busy == "key") ShimmerText(tr("Setting up…")) else Text(tr("Set up"))
                         }
                     }

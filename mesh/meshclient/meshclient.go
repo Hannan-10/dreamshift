@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -512,7 +513,7 @@ func (n *Node) rewrite(target string) func(*httputil.ProxyRequest) {
 		} else {
 			r.Out.Host = targetHost
 			r.Out.Header.Del(ShareHeader)
-			pageHeaders(r.In.Header, r.Out.Header, self, origin)
+			pageHeaders(r.In.Header, r.Out.Header, self, origin, r.In.URL.Path)
 		}
 		r.Out.Header.Del(SecretName)
 		dropSecretCookie(r.Out)
@@ -611,13 +612,21 @@ func (n *Node) handler(target string) http.Handler {
 	})
 }
 
+// extensionOrigin is a Chrome extension's Origin (its id: 32 letters a-p).
+var extensionOrigin = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
+
 // pageHeaders turns the app's own page (self, the proxy's address) into the server's page (origin) for the server's
 // Origin check. Any other Origin never goes on as it came: a page on another port of this computer (a dev server, any
 // local web app) is a foreign site, but the server cannot tell it from a loopback page of its own, so it becomes
-// "null", which the server refuses. No Origin (not a browser page) stays none.
-func pageHeaders(in, out http.Header, self, origin string) {
+// "null", which the server refuses. No Origin (not a browser page) stays none. The one other Origin that goes on is
+// the Chrome extension's on the bridge (the WebSocket /chromebridge and its pairing POST /chromebridge/pair, both from
+// the app's Chrome relay, electron/chromerelay.cjs): no web page can send a chrome-extension:// Origin, and the
+// server's bridge accepts only that one (server/chromebridge.ts); as "null" the extension's v2 bridge got 403.
+func pageHeaders(in, out http.Header, self, origin, path string) {
 	if o := in.Get("Origin"); o == self {
 		out.Set("Origin", origin)
+	} else if (path == "/chromebridge" || path == "/chromebridge/pair") && extensionOrigin.MatchString(o) {
+		out.Set("Origin", o)
 	} else if o != "" {
 		out.Set("Origin", "null")
 	}

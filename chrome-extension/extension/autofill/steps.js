@@ -18,9 +18,10 @@ export function onSite(host, site) {
   return !!h && !!s && (h === s || h.endsWith(`.${s}`))
 }
 
-/** The steps a person sees in the status line. */
-export function stepsOf(kind) {
-  return kind === 'login' ? ['Sign in', 'Code'] : ['Email', 'Password', 'Code']
+/** The steps a person sees in the status line; Code only for a login with a verification code in Dreamshift. */
+export function stepsOf(kind, otp = true) {
+  const all = kind === 'login' ? ['Sign in', 'Code'] : ['Email', 'Password', 'Code']
+  return otp ? all : all.filter((s) => s !== 'Code')
 }
 export const stepName = (kind) => (kind === 'username' ? 'Email' : kind === 'otp' ? 'Code' : kind === 'login' ? 'Sign in' : 'Password')
 
@@ -74,6 +75,21 @@ export function stepped(f, kind, sent, now) {
   // The code was the last step.
   if (kind === 'otp' || (kind === 'login' && !f.otp) || (kind === 'password' && !f.otp)) g.until = Math.min(g.until, now + 20_000)
   return g
+}
+
+/** The sign-in's last step was sent (the code, or the password of a login without one): the status line can go. */
+export function lastSent(f) {
+  if (!f) return false
+  return f.did.includes('otp') || (!f.otp && f.did.length > 1 && (f.stage === 'password' || f.stage === 'login'))
+}
+
+/**
+ * The page right after a fill that was not sent (the switch off, the login's own switch, a form to another site): the
+ * prompt does not come back over the fields just filled. The next step (another kind of page) or another address gets
+ * it again, and after FLOW_MS this page does too. `held` is set by the worker when it hears the step was not sent.
+ */
+export function justFilled(f, kind, url, now) {
+  return !!f?.held && !!kind && f.held.kind === kind && f.held.url === url && now - f.held.at < FLOW_MS
 }
 
 /** Ranks the rows of a page: the login picked in this tab on the same site in the last 2 minutes first. */

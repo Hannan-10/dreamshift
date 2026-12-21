@@ -332,7 +332,40 @@ function helperUnlock(run) {
   };
 }
 
+/**
+ * Windows and Linux: the unlock's question brings the app's window to the front (main.cjs deviceFront), above the
+ * Chrome the person signs in with. After the answer the windows go back as they were: a window that had the focus
+ * stays, a hidden one hides again, a minimized one minimizes, one behind the browser gives the focus back (blur: Windows
+ * activates the next window, X11 lowers it). Without it the app's window stayed over Chrome, the person had to go back
+ * to the browser, and Chrome counted the covered tab as hidden, where a site's next sign-in step does not render
+ * (seen on Calendly and Auth0). `win`: the BrowserWindow or null. Resolves what `unlock(a)` resolves.
+ */
+function frontBack(win, unlock) {
+  return async (a) => {
+    const w = win();
+    const was = w && !w.isDestroyed() ? { focused: w.isFocused(), visible: w.isVisible(), minimized: w.isMinimized() } : null;
+    try {
+      return await unlock(a);
+    } finally {
+      const now = win();
+      const act = backStep(was);
+      if (act && now && now === w && !now.isDestroyed()) {
+        try {
+          now[act]();
+        } catch {}
+      }
+    }
+  };
+}
+/** What puts the app's window back after a question: null (it had the focus, or no window), 'hide', 'minimize' or 'blur'. Pure. */
+function backStep(was) {
+  if (!was || was.focused) return null;
+  if (was.minimized) return 'minimize';
+  if (!was.visible) return 'hide';
+  return 'blur';
+}
+
 /** This computer's key's code (the `kid` of its boxes) from its public key, or null. */
 const kidOf = (publicKey) => (publicKey ? keyCode(publicKey) : null);
 
-module.exports = { WINDOW_MS, createAutofill, helperUnlock, autofillProof, keyOfToken, fieldAad, parseTotp, totpCode, kidOf, timingSafeEqual };
+module.exports = { WINDOW_MS, createAutofill, helperUnlock, frontBack, backStep, autofillProof, keyOfToken, fieldAad, parseTotp, totpCode, kidOf, timingSafeEqual };

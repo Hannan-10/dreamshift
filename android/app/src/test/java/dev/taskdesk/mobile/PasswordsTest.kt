@@ -133,9 +133,12 @@ class PasswordsTest {
         assertTrue(runCatching { PwSave.body(raw.person, v, "x", null, "u", "") }.isFailure)
         // The vault offered first holds a login for this app.
         assertEquals(v, PwSave.suggestedVault(list.vaults, mapOf(v.slug to all.getValue(v.slug).copy(items = listOf(login))), "com.example.app", null))
-        // A login over two screens: the username from the first, the password from the last.
+        // A login over two screens: the password from the last screen with one, the username nearest before it.
         assertEquals("casey" to "pw2", Fields.loginOf(listOf("casey" to null, null to "pw1", null to "pw2")))
         assertEquals(null, Fields.loginOf(listOf("casey" to null)))
+        // A browser tab that first filled another sign-in's email page, then a sign-up: the sign-up's own email.
+        assertEquals("sam@example.net" to "new-pw", Fields.loginOf(listOf("alex@example.com" to null, "sam@example.net" to null, null to "new-pw")))
+        assertEquals("sam@example.net" to "new-pw", Fields.loginOf(listOf("alex@example.com" to null, "sam@example.net" to "new-pw", null to null)))
     }
 
     @Test
@@ -281,6 +284,25 @@ class PasswordsTest {
         assertFalse(Fields.worthOffering(user = true, password = false, otp = false, strongUser = false))
         assertTrue(Fields.worthOffering(user = true, password = false, otp = false, strongUser = true))
         assertTrue(Fields.worthOffering(user = false, password = true, otp = false, strongUser = false))
+        // Code fields by hint: Android's own and the iOS-style "oneTimeCode" many apps set; by words: "6-digit code".
+        assertEquals(Fields.Kind.OTP, Fields.kindOf(listOf("oneTimeCode"), emptyMap(), InputType.TYPE_CLASS_NUMBER, ""))
+        assertEquals(Fields.Kind.OTP, Fields.kindOf(listOf("smsOTPCode"), emptyMap(), text, ""))
+        assertEquals(Fields.Kind.OTP, Fields.kindOf(listOf("2faAppOTPCode"), emptyMap(), text, ""))
+        assertEquals(Fields.Kind.OTP, Fields.kindOf(emptyList(), emptyMap(), InputType.TYPE_CLASS_NUMBER, "6-digit code"))
+        assertEquals(Fields.Kind.NONE, Fields.kindOf(emptyList(), emptyMap(), InputType.TYPE_CLASS_NUMBER, "Last 4 digits"))
+    }
+
+    @Test
+    fun splitCodeBoxes() {
+        // 4 to 8 one-character fields are one code; fewer or more are not.
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), Fields.splitBoxes(List(6) { true }))
+        assertEquals(listOf(1, 2, 3, 4), Fields.splitBoxes(listOf(false, true, true, true, true, false)))
+        assertEquals(emptyList<Int>(), Fields.splitBoxes(List(3) { true }))
+        assertEquals(emptyList<Int>(), Fields.splitBoxes(List(9) { true }))
+        // One digit per box when the boxes fit the code, else the whole code in each field.
+        assertEquals(listOf("1", "2", "3", "4", "5", "6"), Fields.codeValues(6, "123456"))
+        assertEquals(listOf("123456"), Fields.codeValues(1, "123456"))
+        assertEquals(listOf("123456", "123456"), Fields.codeValues(2, "123456"))
     }
 
     /** RFC 4648 base32 (the RFC 6238 test key is the ASCII digits, made here instead of a fixed string). */

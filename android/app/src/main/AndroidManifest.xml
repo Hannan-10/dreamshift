@@ -24,6 +24,12 @@
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
+        <!-- Autofill (FillActivity.appLabel): an app's own name in the suggestions and the approval ("Fill GitHub into
+             Login Test"), already on its first fill; without it Android hides the app and its package name shows. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- Autofill (TaskdeskAutofill.kt): a browser's signing key, before a page's address is trusted. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

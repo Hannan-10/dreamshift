@@ -213,8 +213,10 @@ same `GET /api/vault/passwords` and changes the level with the same `POST /api/v
 - A vault opens with one approval (fingerprint, face or screen lock): the website-logins key in the Keystore opens the
   `keep` box (purpose `keep`, never `release`), the token gives the vault's private key, and the phone opens each
   field itself with the AAD above. The key stays in memory only: on the Passwords page while it is open (5 minutes at
-  most, closed when the app leaves the screen), for one fill elsewhere. Never on disk. Needs Android 12+ (key
-  agreement in the Keystore).
+  most, closed when the app leaves the screen), for one sign-in elsewhere (90 s on the same login and site,
+  `KeyHolds.kt`: the page's hold and the fill hold are kept apart, so leaving the Passwords page never ends a
+  sign-in's hold; Lock, unpairing and a server switch end both; measured on the monotonic clock). Never on disk.
+  Needs Android 12+ (key agreement in the Keystore).
 - The list and the sealed items are cached on the phone (no-backup folder), so autofill answers at once and works
   while the server is out of reach; a fill fetches the vaults again first when the server answers (a changed password
   never fills the old one). Unpairing deletes the copy.
@@ -355,7 +357,9 @@ How it works (no value ever goes through the server):
    Touch ID (`taskdesk-logins open`, purpose keep); Windows: the app's dialog and Windows Hello where set up; Linux: the
    app's dialog (`devicekey.cjs` `openKeep`). The computer's key opens its `keep` box, the vault's key the item's fields,
    a code is computed here. One yes covers one sign-in: the same login on the same site fills again without a question
-   for 90 seconds (email page, password page, code page), nothing else does. A free vault this computer has no box of
+   for 90 seconds (email page, password page, code page), nothing else does. On Windows and Linux the question brings
+   the app's window forward; after the answer it goes back as it was (`frontBack`: back behind the browser, minimized
+   or hidden again), so Chrome stays in front and the site's next step shows. A free vault this computer has no box of
    is read by the server after the same yes (its key is there anyway, as for `login_fill`); a vault that asks gets 409.
    **Accounts in the picker**: a free vault's usernames come from the server (it reads those anyway, as for the
    phones). A protected vault's usernames are sealed, so right after a yes opened such a vault on the computer, the
@@ -373,6 +377,10 @@ How it works (no value ever goes through the server):
    minutes on the same site: email, then password, then the code. A button that declines ("No", "Not now", "Cancel",
    Microsoft's "Stay signed in?" No and Yes alike) is never pressed. The flow stops at the person's own typing or click,
    at another site, or after 2 minutes; when a step finds nothing to fill it shows "Go to the sign-in page to continue".
+   A step goes out only in a shown tab (up to 20 s) and after a bot check that puts its token into the form by itself
+   (Cloudflare Turnstile, as on Auth0's sign-in) has done so (up to 10 s); a captcha the person has to answer stays the
+   person's. A step that was filled but not sent (the switch off) does not bring the prompt back over it. An emailed or
+   SMS code is never filled (only an authenticator's code, the login's own `otp`).
 
 Switches (stored per person on the server, `GET`/`POST /api/settings/personal`, refused to agents):
 
@@ -387,7 +395,11 @@ Settings page shows why it is off when the store version is older (`chromeAutofi
 
 Tests: `server/chromeautofill.test.ts` (the step rules, the service worker with a fake app, and `detect.js` in a real
 headless Chrome against the pages of `chrome-extension/test/fixtures.mjs`: Google, Microsoft, GitHub, Amazon, six code
-boxes, sign-up, change password, newsletter, shadow DOM), `electron/autofill.test.cjs` (the unlocker against the
-server's own sealing), `electron/chromerelay.test.cjs`, `server/pwautofill.test.ts`, `server/passwordsroute.test.ts`.
+boxes, sign-up, change password, newsletter, shadow DOM, Auth0's code and email steps), `electron/autofill.test.cjs` (the
+unlocker against the server's own sealing, the window going back), `electron/chromerelay.test.cjs`,
+`server/pwautofill.test.ts`, `server/passwordsroute.test.ts`. End to end on Linux: `chrome-extension/test/autofill-live.mjs`
+(the app joined over the Dreamshift network, the developer install, Chrome on its own display, the unlock dialog
+answered; `--real` adds real sites with test accounts from the key store, `AFL_<SITE>_USER`/`_PASSWORD`/`_TOTP`; a site
+that puts up a captcha is skipped, never solved).
 
 TODO: passkeys in Chrome (WebAuthn through the extension) are not built; Chrome's own passkey dialog still answers.

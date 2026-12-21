@@ -8,7 +8,7 @@
 // The app knows this Chrome by the bridge token it was connected with: `hello` gives a nonce, `session` takes
 // HMAC(token, "taskdesk-autofill-v1|nonce|127.0.0.1:<port>") and the app has the server check it
 // (POST /api/passwords/chrome-proof), so another program on this computer cannot ask the app for logins.
-import { decide, onSite, rankRows, start, stepName, stepped, stepsOf, STUCK } from './steps.js'
+import { decide, justFilled, lastSent, onSite, rankRows, start, stepName, stepped, stepsOf, STUCK } from './steps.js'
 
 const LABEL = 'taskdesk-autofill-v1'
 // A page's rescans (the content script looks again as the page changes) share one list; a switch changed in Settings
@@ -86,7 +86,7 @@ export function createAutofill({ getCfg, now = () => Date.now(), fetchImpl = (..
     return list
   }
 
-  const busyOf = (f, kind) => ({ row: f.row, text: kind === 'otp' ? 'Entering your verification code…' : 'Signing in…', steps: stepsOf(f.first), now: stepName(kind) })
+  const busyOf = (f, kind) => ({ row: f.row, text: kind === 'otp' ? 'Entering your verification code…' : 'Signing in…', steps: stepsOf(f.first, f.otp), now: stepName(kind) })
   const wantOf = (kind) => (kind === 'username' ? 'username' : kind === 'otp' ? 'code' : kind === 'password' ? 'password' : 'login')
 
   /** One message of a content script. `sender` is Chrome's (its tab, frame and URL), never the page's word. */
@@ -106,7 +106,9 @@ export function createAutofill({ getCfg, now = () => Date.now(), fetchImpl = (..
         await setFlow(tab, f ? { ...f, auto: false } : null)
         if (!m.kind) return { act: 'none' }
       }
-      if (d.do === 'wait') return { act: 'none', flow: true, ...(d.again ? { again: d.again } : {}) }
+      // A page with nothing to fill after the last step (Google's next page, Microsoft's "Stay signed in?"): `done`, so
+      // the page drops the status line; the flow itself runs on until its time is up.
+      if (d.do === 'wait') return { act: 'none', flow: true, ...(d.again ? { again: d.again } : {}), ...(!m.kind && lastSent(f) ? { done: true } : {}) }
       if (d.do === 'stuck') {
         await setFlow(tab, { ...f, auto: false })
         return { act: 'notice', title: STUCK, detail: d.detail }
@@ -121,6 +123,8 @@ export function createAutofill({ getCfg, now = () => Date.now(), fetchImpl = (..
         }
       }
       if (!m.kind || m.kind === 'signup' || m.kind === 'change') return { act: 'none' }
+      // Filled but not sent (switched off): the content script looks again right after the fill; the prompt stays away.
+      if (justFilled(f, m.kind, sender.url, t)) return { act: 'none' }
       let list
       try { list = await listFor(tab, sender.url) } catch { return { act: 'none' } }
       let rows = (list.rows || []).filter((r) => r.suggested)
@@ -157,7 +161,11 @@ export function createAutofill({ getCfg, now = () => Date.now(), fetchImpl = (..
     }
 
     if (m.op === 'did') {
-      if (f && onSite(host, f.site)) await setFlow(tab, stepped(f, String(m.kind), String(m.sent), t))
+      if (f && onSite(host, f.site)) {
+        const g = stepped(f, String(m.kind), String(m.sent), t)
+        const sent = m.sent === 'clicked' || m.sent === 'requested'
+        await setFlow(tab, sent ? { ...g, held: null } : { ...g, held: { kind: String(m.kind), url: sender.url, at: t } })
+      }
       return { ok: true }
     }
     if (m.op === 'stop') {

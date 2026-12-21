@@ -585,8 +585,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
 
     // Website logins
 
-    /** Makes this phone's logins key and sends its public half, signed with the Mac guard key. */
-    fun setUpLogins(replace: Boolean) {
+    /** Makes this phone's logins key and sends its public half, signed with the Mac guard key. `done`: after it, also
+     *  when it failed (a page that shows the devices loads them again). */
+    fun setUpLogins(replace: Boolean, done: () -> Unit = {}) {
         val a = api ?: return
         val logins = page.value?.logins ?: return
         busy.value = "key"
@@ -605,6 +606,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 note.value = Note(false, e.message ?: tr("Failed."))
             } finally { busy.value = null }
             load()
+            done()
         }
     }
 

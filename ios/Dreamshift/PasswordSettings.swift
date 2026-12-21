@@ -210,7 +210,9 @@ struct OwnVaultsSection: View {
                 }
                 if !page.vaults.isEmpty {
                     if s.unlocked {
-                        Button(tr("Lock")) { s.lock() }
+                        // The person's Lock also ends a sign-in's 90 s fill hold in AutoFill (PwShared.FillGrant); leaving
+                        // this page or the app does not (it locks the page only).
+                        Button(tr("Lock")) { s.lock(); PwShared.dropGrant() }
                     } else {
                         Button { Task { await s.unlock() } } label: { Label(tr("Open with {biometry}", ["biometry": Biometry.name]), systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
                     }

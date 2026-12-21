@@ -73,7 +73,7 @@ class TaskdeskAutofill : AutofillService() {
         val maxItems = (maxInline - 1).coerceIn(1, 20)
         // The login picked on this site in the last 2 minutes (this process, or this session's client state) goes first.
         val site = FillMemory.siteOf(domain, f.pkg)
-        val recent = FillMemory.recent(FillMemory.last, site, System.currentTimeMillis())
+        val recent = FillMemory.recent(FillMemory.last, site, FillMemory.now())
         val wantVault = recent?.vault ?: request.clientState?.getString(FillActivity.STATE_VAULT)
         val wantItem = recent?.item ?: request.clientState?.getString(FillActivity.STATE_ITEM)
         val all = Passwords.logins(f.pkg, f.webDomain).filter { !f.codeOnly || "otp" in it.item.has }

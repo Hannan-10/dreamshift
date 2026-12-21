@@ -923,7 +923,7 @@
   "Kept in sync with {name}": "Sincronizado con {name}",
   "Free: agents use these logins without asking you": "Libre: los agentes usan estos inicios de sesión sin preguntarte",
   "On request: you approve on your phone or computer (fingerprint or face)": "Bajo petición: apruebas en tu móvil u ordenador (huella o rostro)",
-  "Set up: opens your vaults with Face ID and approves": "Configurado: abre tus bóvedas con Face ID y aprueba",
+  "Set up: opens your vaults with your fingerprint and approves": "Configurado: abre tus bóvedas con tu huella y aprueba",
   "No computer yet": "Aún no hay ordenador",
   "Windows PC": "PC con Windows",
   "Linked with your phone": "Vinculado con tu móvil",

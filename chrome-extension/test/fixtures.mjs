@@ -12,7 +12,7 @@ const page = (title, body, script = '') => `<!doctype html><html lang="en"><head
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font:15px system-ui,sans-serif;margin:0;background:#f6f7f9;color:#1f2328}main{max-width:420px;margin:90px auto;background:#fff;border:1px solid #d8dee4;border-radius:10px;padding:28px}
 input[type=text],input[type=email],input[type=password],input[type=tel]{display:block;width:100%;box-sizing:border-box;padding:9px;margin:6px 0 14px;font:inherit;border:1px solid #c4ccd4;border-radius:6px}
-button,input[type=submit]{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #c4ccd4;background:#fff;margin:4px 4px 0 0;cursor:pointer}.primary{background:#1f6feb;color:#fff;border-color:#1f6feb}
+button,input[type=submit]{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #c4ccd4;background:#fff;margin:4px 4px 0 0;cursor:pointer}.primary,input.primary{background:#1f6feb;color:#fff;border-color:#1f6feb}
 .row{display:flex;justify-content:space-between;align-items:center;margin-top:10px}.chip{display:inline-block;border:1px solid #c4ccd4;border-radius:14px;padding:3px 10px;font-size:13px}
 .boxes input{width:42px;display:inline-block;text-align:center;margin-right:6px}a{color:#0969da}</style></head>
 <body><main id="app">${body}</main>
@@ -104,6 +104,33 @@ const GITHUB_2FA = page('Two-factor authentication · GitHub', `
 </form>
 <p><a href="/sessions/two-factor/webauthn">Use your passkey</a> · <a href="/sessions/two-factor/sms">Send a code via SMS</a></p>`)
 
+// ---------- Auth0's Universal Login (Auth0's own dashboard and many sites): the code step, as on auth0.auth0.com ----------
+// Its words name "one-time password application", not "authenticator"; the email variant sends the code by email.
+const AUTH0_OTP = (words) => page('Verify Your Identity', `
+<h1>Verify Your Identity</h1>
+<p>${words}</p>
+<form method="POST" action="">
+  <input type="hidden" name="state" value="x">
+  <label for="code">Enter your one-time code*</label>
+  <input type="text" name="code" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="^[0-9]{6}$" required>
+  <label><input type="checkbox" name="rememberBrowser"> Remember this device for 30 days</label>
+  <button type="submit" name="action" value="default" class="primary">Continue</button>
+</form>
+<form method="POST" action=""><button type="submit" name="action" value="pick-authenticator">Try another method</button></form>`)
+
+// Its email step, with Cloudflare Turnstile as on auth0.auth0.com: the check puts its token into the form by itself a
+// moment after the page loads (here after 1.2 s); a step sent before that comes back with 400 on the real site.
+const AUTH0_IDENTIFIER = page('Log in', `
+<h1>Welcome</h1>
+<form method="POST" action="">
+  <input type="hidden" name="state" value="x">
+  <label for="username">Email address*</label>
+  <input type="text" name="username" id="username" inputmode="email" autocomplete="email" required>
+  <div class="cf-turnstile"><input type="hidden" name="cf-turnstile-response" id="cf-chl-widget_response" value=""></div>
+  <button type="submit" name="action" value="default" class="primary">Continue</button>
+</form>
+<script>setTimeout(() => { document.getElementById('cf-chl-widget_response').value = '0.token-from-the-check' }, 1200)</script>`)
+
 // ---------- Amazon: email page → POST → password page ----------
 const AMAZON_EMAIL = page('Amazon Sign-In', `
 <h1>Sign in</h1>
@@ -161,7 +188,7 @@ export function startFixtures({ key, cert } = {}) {
     const url = new URL(req.url, 'http://x')
     // By host in the e2e run, by path prefix in the unit test (/google/…, /github/…); forms post to relative addresses.
     const known = { 'accounts.google.com': 'google', 'login.microsoftonline.com': 'microsoft', 'github.com': 'github', 'www.amazon.com': 'amazon', 'verify.example.com': 'split' }[host]
-    const m = /^\/(google|microsoft|github|amazon|split|sms|signup|change|newsletter|shadow)(\/.*)?$/.exec(url.pathname)
+    const m = /^\/(google|microsoft|github|amazon|split|sms|auth0|signup|change|newsletter|shadow)(\/.*)?$/.exec(url.pathname)
     const site = known || m?.[1] || ''
     const rest = known ? url.pathname : m?.[2] || '/'
     const html = (s) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(s)
@@ -174,6 +201,8 @@ export function startFixtures({ key, cert } = {}) {
       if (site === 'github' && rest === '/sessions/two-factor') { sent.push({ site: 'github', what: 'code', value: form.get('app_otp') }); return html(page('GitHub', '<h1 id="done">Signed in</h1>')) }
       if (site === 'amazon' && rest === '/ap/signin') { sent.push({ site: 'amazon', what: 'username', value: form.get('email') }); return html(AMAZON_PASSWORD(String(form.get('email') || '').replace(/[<>&"]/g, ''))) }
       if (site === 'amazon' && rest === '/ap/signin/password') { sent.push({ site: 'amazon', what: 'password', value: form.get('password') }); return html(page('Amazon', '<h1 id="done">Hello, Erin</h1>')) }
+      if (site === 'auth0' && form.has('username')) { sent.push({ site, what: 'username', value: form.get('username'), token: form.get('cf-turnstile-response') || '' }); return html(page('Done', '<h1 id="done">Next</h1>')) }
+      if (site === 'auth0') { sent.push({ site, what: 'code', value: form.get('code') }); return html(page('Done', '<h1 id="done">Verified</h1>')) }
       if (site === 'split' || site === 'sms') { sent.push({ site, what: 'code', value: [0, 1, 2, 3, 4, 5].map((i) => form.get(`d${i}`) || '').join('') }); return html(page('Done', '<h1 id="done">Verified</h1>')) }
       sent.push({ site, what: 'post', value: rest })
       return html(page('Posted', '<h1>Posted</h1>'))
@@ -184,6 +213,8 @@ export function startFixtures({ key, cert } = {}) {
     if (site === 'amazon') return html(AMAZON_EMAIL)
     if (site === 'split') return html(SPLIT('Enter the 6-digit code from your authenticator app.'))
     if (site === 'sms') return html(SPLIT('We sent a 6-digit code to your phone by SMS.'))
+    if (site === 'auth0' && rest.startsWith('/u/login/identifier')) return html(AUTH0_IDENTIFIER)
+    if (site === 'auth0') return html(rest.startsWith('/email') ? AUTH0_OTP("We've sent an email with your code to erin@example.com") : AUTH0_OTP('Check your preferred one-time password application for a code.'))
     if (site === 'signup') return html(SIGNUP)
     if (site === 'change') return html(CHANGE)
     if (site === 'newsletter') return html(NEWSLETTER)

@@ -543,7 +543,9 @@ object Passwords {
     val error = MutableStateFlow<String?>(null)
     /** The vaults open now (their keys in memory), for the page to show. */
     val open = MutableStateFlow<Set<String>>(emptySet())
-    private val keys = mutableMapOf<String, Pair<PwKeys.VaultKey, Long>>()
+    /** The open vaults' keys: the page's hold and a sign-in's fill hold kept apart (KeyHolds). */
+    private val keys = KeyHolds<PwKeys.VaultKey>()
+    private fun clock() = android.os.SystemClock.elapsedRealtime()
     private val lock = Mutex()
     private var loaded = false
     /** Counts server switches ([reset]): a refresh that started for the server before drops its answer. */
@@ -761,16 +763,17 @@ object Passwords {
 
     /** The key of an open vault, while it is held. */
     fun key(slug: String): PwKeys.VaultKey? {
-        val k = keys[slug] ?: return null
-        if (System.currentTimeMillis() > k.second) { keys.remove(slug); open.value = keys.keys.toSet(); return null }
-        return k.first
+        val k = keys.get(slug, clock())
+        if (k == null && slug in open.value) open.value = keys.slugs
+        return k
     }
 
     /**
      * Opens vaults with the person's approval: one prompt, then this phone's keep copy of each key. `holdMs`: how long
-     * the keys stay in memory (0: only for this call's result). Needs an activity in front (Auth.attach).
+     * the keys stay in memory (0: only for this call's result); `fill`: a sign-in's hold (FillActivity), which leaving
+     * the Passwords page does not end ([closePage]). Needs an activity in front (Auth.attach).
      */
-    suspend fun unlock(slugs: List<String>, title: String, subtitle: String, holdMs: Long = HOLD_MS): Map<String, PwKeys.VaultKey> {
+    suspend fun unlock(slugs: List<String>, title: String, subtitle: String, holdMs: Long = HOLD_MS, fill: Boolean = false): Map<String, PwKeys.VaultKey> {
         val l = list.value ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
         check(LoginsKey.supported) { tr("Passwords on this phone need Android 12 or newer.") }
         val want = slugs.distinct().map { s -> l.vaults.firstOrNull { it.slug == s } ?: throw IllegalStateException(tr("No such vault.")) }
@@ -785,10 +788,10 @@ object Passwords {
         }
         runCatching { rememberUsers(out) }
         if (holdMs > 0) {
-            val until = System.currentTimeMillis() + holdMs
+            val until = clock() + holdMs
             // A shorter hold (a fill's 90 s) never cuts a longer one the Passwords page holds.
-            out.forEach { (s, k) -> keys[s] = k to maxOf(until, keys[s]?.second ?: 0L) }
-            open.value = keys.keys.toSet()
+            out.forEach { (s, k) -> keys.put(s, k, until, fill) }
+            open.value = keys.slugs
         }
         return out
     }
@@ -811,8 +814,15 @@ object Passwords {
         return PwKeys.secrets(k, v.publicKey, item)
     }
 
-    /** Closes every open vault (leaving the page, the app going to the background). */
+    /** Closes every open vault (Lock, unpair, another server, a deleted vault): a sign-in's fill hold too. */
     fun lock() { keys.clear(); open.value = emptySet() }
+
+    /**
+     * The Passwords page went (another app came to the front, also for a moment, or the page closed): the vaults it
+     * opened close; a sign-in's fill hold keeps its own 90 s, so the next page of that sign-in still fills without a
+     * new prompt.
+     */
+    fun closePage() { keys.closePage(clock()); open.value = keys.slugs }
 
     /**
      * A new level. More protection needs nothing from the phone; less needs the vault's key, which only this phone

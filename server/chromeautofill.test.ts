@@ -49,6 +49,26 @@ test('the step machine: Microsoft email → password → "Stay signed in?" (noth
   assert.deepEqual(run('username', [{ kind: 'password', account: 'erin@example.com' }, { kind: null }, { kind: null }], row({ otp: false, siteKey: 'microsoftonline.com' }), { host: 'login.microsoftonline.com' }), ['fill:password', 'wait', 'wait']);
 });
 
+test('the status line: Code only for a login with a code; after the last step it can go', () => {
+  assert.deepEqual(steps.stepsOf('username'), ['Email', 'Password', 'Code']);
+  assert.deepEqual(steps.stepsOf('username', false), ['Email', 'Password'], 'Microsoft without a code in Dreamshift');
+  assert.deepEqual(steps.stepsOf('login', false), ['Sign in']);
+  const go = (r: ReturnType<typeof row>, kinds: string[]) => kinds.reduce((f, k, i) => steps.stepped(f, k, 'clicked', T0 + i), steps.start(r, { kind: kinds[0], host: 'x.example', now: T0, auto: true }) as Flow);
+  assert.equal(steps.lastSent(go(row({ otp: false }), ['username'])), false, 'the email step is no last step');
+  assert.equal(steps.lastSent(go(row({ otp: false }), ['username', 'password'])), true, 'the password of a login without a code');
+  assert.equal(steps.lastSent(go(row(), ['username', 'password'])), false, 'a code comes next');
+  assert.equal(steps.lastSent(go(row(), ['username', 'password', 'otp'])), true);
+  assert.equal(steps.lastSent(go(row(), ['login'])), false, 'GitHub: the code comes next');
+  assert.equal(steps.lastSent(null), false);
+  // Filled, not sent: only the same step on the same address, for the flow's time.
+  const held = { held: { kind: 'username', url: 'https://x.example/', at: T0 } } as unknown as Flow;
+  assert.equal(steps.justFilled(held, 'username', 'https://x.example/', T0 + 500), true);
+  assert.equal(steps.justFilled(held, 'password', 'https://x.example/', T0 + 500), false);
+  assert.equal(steps.justFilled(held, 'username', 'https://x.example/next', T0 + 500), false);
+  assert.equal(steps.justFilled(held, 'username', 'https://x.example/', T0 + steps.FLOW_MS), false);
+  assert.equal(steps.justFilled(null, 'username', 'https://x.example/', T0), false);
+});
+
 test('the step machine: GitHub login + two-factor app code; Amazon email → password', () => {
   assert.deepEqual(run('login', [{ kind: 'otp', authenticator: true }], row({ siteKey: 'github.com' }), { host: 'github.com' }), ['fill:code']);
   assert.deepEqual(run('username', [{ kind: 'password', account: 'erin@example.com' }], row({ siteKey: 'amazon.com', otp: false }), { host: 'www.amazon.com' }), ['fill:password']);
@@ -80,7 +100,7 @@ test('the step machine stops: a refused step, another site, a sign-up page, the 
 });
 
 /** The desktop app as the worker sees it: hello/session/list/fill over fetch (text/plain JSON). */
-function fakeApp(o: { rows?: Record<string, unknown>[]; autoSignIn?: boolean; values?: Record<string, unknown> } = {}) {
+function fakeApp(o: { rows?: Record<string, unknown>[]; autoSignIn?: boolean; values?: Record<string, unknown>; site?: string } = {}) {
   const calls: { op: string; body: Record<string, unknown> }[] = [];
   const fetchImpl = async (url: string, init: { body: string; headers: Record<string, string> }) => {
     const op = url.split('/').pop()!;
@@ -91,7 +111,7 @@ function fakeApp(o: { rows?: Record<string, unknown>[]; autoSignIn?: boolean; va
     if (op === 'hello') return reply(200, { nonce: 'n'.repeat(32) });
     if (op === 'session') return body.proof === (await worker.autofillProof('tok', 'n'.repeat(32), '127.0.0.1:40999')) ? reply(200, { sid: 's1' }) : reply(403, { error: 'no' });
     if (body.sid !== 's1') return reply(401, { error: 'No session.' });
-    if (op === 'list') return reply(200, { site: 'google.com', autoSignIn: o.autoSignIn ?? true, rows: o.rows ?? [{ ...row(), suggested: true, noAuto: false }] });
+    if (op === 'list') return reply(200, { site: o.site ?? 'google.com', autoSignIn: o.autoSignIn ?? true, rows: o.rows ?? [{ ...row(), suggested: true, noAuto: false }] });
     if (op === 'fill') return reply(200, { values: o.values ?? { account: 'erin@example.com', username: 'erin@example.com' }, account: 'erin@example.com' });
     return reply(404, {});
   };
@@ -123,6 +143,12 @@ test('the service worker: prompt, pick (one yes in the app), the flow of the tab
   assert.equal(next.act, 'fill');
   assert.equal(app.calls.at(-1)!.body.want, 'password');
   assert.equal(app.calls.at(-1)!.body.picked, undefined, 'an automatic step is never a pick');
+  await w.onMessage({ op: 'did', kind: 'password', sent: 'clicked' }, sender('https://accounts.google.com/v3/signin/challenge/pwd'));
+  now += 7000;
+  // A page with nothing to fill before the last step (a code comes next): the flow waits, the status line stays.
+  const between = await w.onMessage({ op: 'page', kind: null }, sender('https://accounts.google.com/v3/signin/challenge/pwd'));
+  assert.equal(between.flow, true);
+  assert.equal(between.done, undefined);
   // The person typed: the flow stops, the next page offers the prompt again.
   await w.onMessage({ op: 'stop' }, sender('https://accounts.google.com/x'));
   now += 7000;
@@ -140,7 +166,30 @@ test('the service worker: prompt, pick (one yes in the app), the flow of the tab
     const r = await w2.onMessage({ op: 'pick', vault: 'everyday', id: 'a'.repeat(26), kind: 'username' }, sender('https://accounts.google.com/'));
     assert.equal(r.submit, false);
     assert.equal(r.flow, false);
+    // The page looks again right after the fill: the prompt does not come back over the filled email (it did, with
+    // "Sign in" offered again for the field just filled). The next step and another address get it again.
+    await w2.onMessage({ op: 'did', kind: 'username', sent: 'no' }, sender('https://accounts.google.com/'));
+    now += 400;
+    assert.equal((await w2.onMessage({ op: 'page', kind: 'username' }, sender('https://accounts.google.com/'))).act, 'none');
+    assert.equal((await w2.onMessage({ op: 'page', kind: 'password', account: 'erin@example.com' }, sender('https://accounts.google.com/'))).act, 'prompt');
+    assert.equal((await w2.onMessage({ op: 'page', kind: 'username' }, sender('https://accounts.google.com/other'))).act, 'prompt');
+    now += 2 * 60_000;
+    assert.equal((await w2.onMessage({ op: 'page', kind: 'username' }, sender('https://accounts.google.com/'))).act, 'prompt', 'not forever');
   }
+  // After the last step (Microsoft: the password of a login without a code), a page with nothing to fill ("Stay signed
+  // in?") says done: the status line goes, nothing is clicked; its steps have no Code.
+  const ms = fakeApp({ site: 'microsoftonline.com', rows: [{ ...row({ otp: false, siteKey: 'microsoftonline.com' }), suggested: true, noAuto: false }], values: { account: 'erin@example.com', username: 'erin@example.com', password: 'pw' } });
+  const w5 = worker.createAutofill({ getCfg: cfg, now: () => now, fetchImpl: ms.fetchImpl, storage: ms.storage });
+  const msUrl = 'https://login.microsoftonline.com/';
+  const first = await w5.onMessage({ op: 'pick', vault: 'everyday', id: 'a'.repeat(26), kind: 'username' }, sender(msUrl));
+  assert.deepEqual(first.busy.steps, ['Email', 'Password']);
+  await w5.onMessage({ op: 'did', kind: 'username', sent: 'clicked' }, sender(msUrl));
+  now += 7000;
+  assert.equal((await w5.onMessage({ op: 'page', kind: 'password', account: 'erin@example.com' }, sender(msUrl))).act, 'fill');
+  await w5.onMessage({ op: 'did', kind: 'password', sent: 'clicked' }, sender(msUrl));
+  now += 2000;
+  const kmsi = await w5.onMessage({ op: 'page', kind: null }, sender(msUrl));
+  assert.deepEqual([kmsi.act, kmsi.flow, kmsi.done], ['none', true, true]);
   // Sign-up and change-password pages: never a prompt.
   for (const kind of ['signup', 'change']) assert.equal((await w.onMessage({ op: 'page', kind }, sender('https://accounts.google.com/signup'))).act, 'none');
   // A code page offers only logins with a code.
@@ -265,6 +314,30 @@ test('detection and sending in a real Chrome: Google, Microsoft, GitHub, Amazon,
       s = await scan();
       assert.equal(s.kind, 'otp');
       assert.equal(s.authenticator, false, 'a code sent by SMS');
+      // Auth0's Universal Login: "one-time password application" is an authenticator app (it stopped the real sign-in at
+      // auth0.auth0.com before); its code sent by email is not.
+      fx.sent.length = 0;
+      await go('/auth0/u/mfa-otp-challenge');
+      s = await scan();
+      assert.deepEqual([s.kind, s.otp, s.authenticator], ['otp', ['code'], true]);
+      assert.equal(await fill({ code: '246810' }, '127.0.0.1'), 'clicked');
+      await until('Auth0 code sent', async () => fx.sent.some((x: { what: string }) => x.what === 'code'));
+      assert.deepEqual(sentOf('auth0'), ['code=246810']);
+      assert.ok(!fx.clicks.some((c: { text: string }) => /another method/i.test(c.text)), 'never "Try another method"');
+      await go('/auth0/email');
+      s = await scan();
+      assert.deepEqual([s.kind, s.authenticator], ['otp', false], 'a code sent by email');
+      // Its email step waits for Cloudflare Turnstile's token (sent without it, auth0.auth0.com answered 400).
+      fx.sent.length = 0;
+      await go('/auth0/u/login/identifier');
+      assert.equal((await scan()).kind, 'username');
+      assert.equal(await fill({ username: 'erin@example.com' }, '127.0.0.1'), 'clicked');
+      await until('Auth0 email sent', async () => fx.sent.some((x: { what: string }) => x.what === 'username'));
+      assert.deepEqual(
+        fx.sent.map((x: { what: string; value: string; token?: string }) => [x.what, x.value, x.token]),
+        [['username', 'erin@example.com', '0.token-from-the-check']],
+        'sent with the check\'s token',
+      );
 
       // Never offered.
       await go('/signup/');

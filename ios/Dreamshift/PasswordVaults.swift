@@ -518,7 +518,14 @@ struct PwVaultView: View {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
                     } label: { Text(tr("Agents")) }
                     if v.level == "free" && !suggestions.isEmpty {
-                        Button(tr("Move to a protected vault…")) { splitting = true }
+                        // The hint of before (trunk's footer) as the row's second line: why the move is offered.
+                        Button { splitting = true } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("Move to a protected vault…"))
+                                Text(suggestions.count == 1 ? tr("1 item looks like banking, shopping or cards.") : tr("{n} items look like banking, shopping or cards.", ["n": suggestions.count]))
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                     Button(tr("Rename")) { newName = v.name; renaming = true }
                     Button(tr("Delete vault"), role: .destructive) { confirmDelete = true }

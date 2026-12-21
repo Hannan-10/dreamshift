@@ -931,7 +931,7 @@
   "Kept in sync with {name}": "Synchronisé avec {name}",
   "Free: agents use these logins without asking you": "Libre : les agents utilisent ces identifiants sans vous demander",
   "On request: you approve on your phone or computer (fingerprint or face)": "Sur demande : vous approuvez sur votre téléphone ou ordinateur (empreinte ou visage)",
-  "Set up: opens your vaults with Face ID and approves": "Configuré : ouvre vos coffres avec Face ID et approuve",
+  "Set up: opens your vaults with your fingerprint and approves": "Configuré : ouvre vos coffres avec votre empreinte et approuve",
   "No computer yet": "Aucun ordinateur pour l’instant",
   "Windows PC": "PC Windows",
   "Linked with your phone": "Associé à votre téléphone",

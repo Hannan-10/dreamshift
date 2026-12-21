@@ -134,6 +134,14 @@ fun DreamshiftTheme(content: @Composable () -> Unit) {
             secondary = p.ink, onSecondary = p.onInk, tertiary = p.live, onTertiary = p.onInk, tertiaryContainer = p.surfaceStrong,
             onTertiaryContainer = p.ink, inverseSurface = p.ink, inverseOnSurface = p.onInk, inversePrimary = p.surfaceStrong, scrim = Color.Black)
     }
+    // The status and navigation bar icons follow the app's own light or dark look (dark icons on a light page), in every
+    // activity that uses this theme: MainActivity and the ones autofill opens over another app (FillActivity, SaveActivity).
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, typography = DreamshiftType, content = content)
     }

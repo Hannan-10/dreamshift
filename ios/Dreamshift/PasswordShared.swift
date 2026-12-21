@@ -105,9 +105,9 @@ enum PwCrypto {
     /// passed Face ID) and returns the vault's token.
     static func openKeep(_ vault: PwVault, person: String, blob: Data, context: LAContext) throws -> String {
         guard let keep = vault.keep else { throw Failure.notOnPhone(vault.name) }
-        let se = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: context)
+        let se = try DeviceKey.agreement(blob, context: context)
         guard keep.kid == keyCode(se.publicKey.x963Representation.base64EncodedString()) else { throw Failure.notOnPhone(vault.name) }
-        let data = try Sealing.open(v: keep.v, epk: keep.epk, box: keep.box, recipient: se.publicKey.x963Representation, .keep, person: person, vault: vault.slug) { try se.sharedSecretFromKeyAgreement(with: $0) }
+        let data = try Sealing.open(v: keep.v, epk: keep.epk, box: keep.box, recipient: se.publicKey.x963Representation, .keep, person: person, vault: vault.slug, agree: se.agree)
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -766,9 +766,37 @@ extension PwShared {
     /// prompt for `grantWindow`: the email page, then the password page, then the code page of one sign-in. Kept in the
     /// shared Keychain group, this device only, only while the phone is unlocked (WhenUnlockedThisDeviceOnly, never
     /// synced or backed up): the vault's token, the one login and the site it is for. Any other login or site, the end
-    /// of the window, another server or unpairing ends it; it is never extended by a fill it allowed.
-    struct FillGrant: Codable { var sid: String?; var vault: String; var item: String; var site: String; var token: String; var until: Double }
+    /// of the window, another server, unpairing or the person's Lock ends it; it is never extended by a fill it allowed.
+    ///
+    /// The 90 s run on the phone's monotonic clock, not its wall time (`at`: seconds since boot by CLOCK_MONOTONIC, which
+    /// keeps counting while the phone sleeps and is the same for the app and the extension), tied to this boot
+    /// (`boot`, kern.bootsessionuuid). A change of the phone's time therefore neither lengthens nor shortens the window;
+    /// a restart ends it. A grant without them (an older build's, wall time only) counts as gone.
+    struct FillGrant: Codable { var sid: String?; var vault: String; var item: String; var site: String; var token: String; var until: Double; var at: Double?; var boot: String? }
     static let grantWindow: TimeInterval = 90
+
+    /// Seconds since boot, sleep included (CLOCK_MONOTONIC on iOS); the same for every process of this boot.
+    static func monotonicNow() -> Double {
+        var t = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &t)
+        return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
+    }
+
+    /// This boot's id (changes with every restart); nil where the system does not tell.
+    static func bootSession() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var buf = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &buf, &size, nil, 0) == 0 else { return nil }
+        return buf.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+    }
+
+    /// Whether a grant made at `at` (monotonic seconds) in boot `boot` still holds at `now` in boot `nowBoot`.
+    static func grantHolds(at: Double?, boot: String?, now: Double, nowBoot: String?) -> Bool {
+        guard let at, boot == nowBoot else { return false }
+        let age = now - at
+        return age >= 0 && age <= grantWindow
+    }
 
     /// The site a grant is for: the registrable domain ("accounts.google.com" → "google.com"), else the host.
     static func siteKey(_ site: String) -> String {
@@ -778,7 +806,7 @@ extension PwShared {
 
     static func keepGrant(vault: String, item: String, site: String?, token: String) {
         guard let site, !siteKey(site).isEmpty, var q = query("grant") else { return }
-        let g = FillGrant(sid: pageServer(), vault: vault, item: item, site: siteKey(site), token: token, until: Date().addingTimeInterval(grantWindow).timeIntervalSince1970)
+        let g = FillGrant(sid: pageServer(), vault: vault, item: item, site: siteKey(site), token: token, until: Date().addingTimeInterval(grantWindow).timeIntervalSince1970, at: monotonicNow(), boot: bootSession())
         guard let d = try? JSONEncoder().encode(g) else { return }
         SecItemDelete(q as CFDictionary)
         q[kSecValueData as String] = d
@@ -791,8 +819,8 @@ extension PwShared {
     /// expired one, or one of another server, is deleted here.
     static func grant(for site: String?) -> FillGrant? {
         guard let d = get("grant") else { return nil }
-        let now = Date().timeIntervalSince1970
-        guard let g = try? JSONDecoder().decode(FillGrant.self, from: d), g.until > now, g.until - now <= grantWindow, g.sid == pageServer() else {
+        // The monotonic clock only (`until`, wall time, stays for an older build reading it).
+        guard let g = try? JSONDecoder().decode(FillGrant.self, from: d), grantHolds(at: g.at, boot: g.boot, now: monotonicNow(), nowBoot: bootSession()), g.sid == pageServer() else {
             dropGrant()
             return nil
         }

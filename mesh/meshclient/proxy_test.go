@@ -216,16 +216,41 @@ func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
 			in.Set("Origin", c.in)
 			out.Set("Origin", c.in) // httputil copies the incoming headers before Rewrite
 		}
-		pageHeaders(in, out, self, origin)
+		pageHeaders(in, out, self, origin, "/api/tasks")
 		if got := out.Get("Origin"); got != c.want {
 			t.Fatalf("Origin %q: got %q, want %q", c.in, got, c.want)
 		}
 	}
 	in, out := http.Header{}, http.Header{}
 	in.Set("Referer", self+"/tasks?x=1")
-	pageHeaders(in, out, self, origin)
+	pageHeaders(in, out, self, origin, "/tasks")
 	if got := out.Get("Referer"); got != origin+"/tasks?x=1" {
 		t.Fatalf("Referer: got %q", got)
+	}
+}
+
+// The Chrome extension's bridge (the app's Chrome relay forwards /chromebridge?v=2 and /chromebridge/pair) keeps the extension's Origin,
+// which the server's bridge requires; anywhere else, or any other Origin on that path, it is still "null".
+func TestPageHeadersKeepTheExtensionOnTheBridge(t *testing.T) {
+	self, origin := "http://127.0.0.1:41000", "http://taskdesk.mesh.internal"
+	ext := "chrome-extension://" + strings.Repeat("a", 32)
+	for _, c := range []struct{ in, path, want string }{
+		{ext, "/chromebridge", ext},
+		{ext, "/api/tasks", "null"},
+		{ext, "/chromebridge/pair", ext},
+		{ext, "/chromebridge/other", "null"},
+		{"chrome-extension://" + strings.Repeat("z", 32), "/chromebridge", "null"},
+		{"chrome-extension://short", "/chromebridge", "null"},
+		{"https://evil.example", "/chromebridge", "null"},
+		{"http://127.0.0.1:5173", "/chromebridge", "null"},
+	} {
+		in, out := http.Header{}, http.Header{}
+		in.Set("Origin", c.in)
+		out.Set("Origin", c.in)
+		pageHeaders(in, out, self, origin, c.path)
+		if got := out.Get("Origin"); got != c.want {
+			t.Fatalf("Origin %q on %s: got %q, want %q", c.in, c.path, got, c.want)
+		}
 	}
 }
 

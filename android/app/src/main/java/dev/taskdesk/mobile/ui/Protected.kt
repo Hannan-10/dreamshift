@@ -199,8 +199,9 @@ fun ProtectedScreen(vm: VaultModel, isServer: Boolean = false, offline: Boolean 
     var pwItem by remember { mutableStateOf<Pair<String, String>?>(null) }
     val pwItems by Passwords.items.collectAsState()
     val pwOpen by Passwords.open.collectAsState()
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Passwords.lock() } }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { Passwords.lock() }
+    // Leaving the page closes what it opened; a sign-in's fill hold (FillMemory, 90 s) stays (Passwords.closePage).
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Passwords.closePage() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { Passwords.closePage() }
     pwItem?.let { (s, id) ->
         androidx.activity.compose.BackHandler { pwItem = null }
         PasswordItemScreen(vm, s, id) { pwItem = null }
