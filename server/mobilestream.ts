@@ -1,5 +1,6 @@
 // The phone apps' push stream (GET /api/stream on the phone listener, mobile.ts): Server-Sent Events that tell the app
-// when to load again, so it no longer polls every few seconds. The events carry no task data, only what changed:
+// when to load again, so it no longer polls every few seconds. The events carry no task data, only what changed (and,
+// with `?list=`, the change of the person's own list, the same as GET /api/tasks gives them):
 //   event: hello     data: {"hb":<heartbeat ms>}   once, right after the stream opens
 //   event: tasks     data: {}                      the task list changed (the app loads the list with its ETag)
 //   event: tasks     data: {"etag":…,"from":…,"changed":[…],"gone":[…]}
@@ -33,7 +34,7 @@
 // chat opens.
 // `?list=<ETag>`: the ETag of the list the phone has (GET /api/tasks?archived=none&for=phone). A `tasks` event then
 // carries what changed since (`ListDelta`, router.ts listDelta, the same list and rules as `?delta=1`), at most
-// MAX_INLINE characters; nothing when the list is the same after all; `{}` when that version is not kept or the change
+// MAX_INLINE bytes; nothing when the list is the same after all; `{}` when that version is not kept or the change
 // is too big. Either way the stream then takes the list now as the phone's (the phone loads it after `{}`; a phone
 // that missed a step sees `from` differ from its ETag and loads the list itself).
 import type http from 'node:http';
@@ -57,8 +58,9 @@ export const MAX_CHUNK = 8000;
 /** A task's text of the moment is kept up to this length; more comes with the message itself. */
 export const MAX_PARTIAL = 200_000;
 export const MAX_PER_PERSON = 6;
-/** The largest inline change of a `tasks` event (the iPhone reads lines up to 64K; a bigger change: `{}`). */
-export const MAX_INLINE = 32_000;
+/** The largest inline change of a `tasks` event in bytes of UTF-8 (the iPhone reads lines up to 64K; a bigger change:
+ *  `{}`). Bytes, not characters: titles in other scripts take up to three bytes a character. */
+export const MAX_INLINE = 48_000;
 /** What changed in the stream's person's list since the version `from` names (mobile.ts, router.ts listDelta). */
 export type ListDelta = (from: string) => { etag: string; same: true } | { etag: string; same: false; text: string | null };
 /** The app tries again this long after the stream broke (SSE `retry:`; the iPhone app has its own backoff). */
@@ -188,7 +190,7 @@ function listEvent(s: Stream): string {
   const from = s.etag;
   // The phone has the list now: after an inline change, or after it loaded it on `{}`.
   s.etag = d.etag;
-  if (d.text === null || d.text.length > MAX_INLINE) return PLAIN_TASKS;
+  if (d.text === null || Buffer.byteLength(d.text) > MAX_INLINE) return PLAIN_TASKS;
   return `event: tasks\ndata: {"etag":${JSON.stringify(d.etag)},"from":${JSON.stringify(from)},${d.text.slice(1)}\n\n`;
 }
 

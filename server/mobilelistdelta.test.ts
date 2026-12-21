@@ -151,3 +151,32 @@ test('the push stream without `?list=`: `tasks` stays the plain signal', async (
     server.close();
   }
 });
+
+test('an inline change bigger than MAX_INLINE bytes goes as the plain signal (titles in other scripts count by bytes)', async () => {
+  const { MAX_INLINE } = await import('./mobilestream.ts');
+  assert.equal(MAX_INLINE, 48_000);
+  const server = http.createServer(mobileHandler(async () => {}, () => {}, async (_req, ctx) => ctx));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const auth = { authorization: `Bearer ${mobileToken()}` };
+  const many = Array.from({ length: 30 }, (_, i) => store.createTask({ prompt: `wide ${i}`, cwd: dir, model: '' }));
+  for (const t of many) store.updateTask(t.id, { status: 'input' });
+  const first = await fetch(`${base}/api/tasks?archived=none&for=phone&delta=1`, { headers: auth });
+  const etag = first.headers.get('etag') ?? '';
+  await first.arrayBuffer();
+  const req = http.get(`${base}/api/stream?list=${encodeURIComponent(etag)}`, { headers: auth });
+  const res = await new Promise<http.IncomingMessage>((r) => req.on('response', r));
+  let text = '';
+  res.setEncoding('utf8');
+  res.on('data', (c: string) => (text += c));
+  try {
+    for (let t = Date.now(); !text.includes('event: hello'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error('no hello');
+    // Under half the list changes (a delta), 4,000 CJK characters (12,000 bytes) each: over MAX_INLINE in bytes, far under it in characters.
+    for (const t of many.slice(0, 4)) store.updateTask(t.id, { title: '漢'.repeat(4000) });
+    for (let at = Date.now(); !text.includes('event: tasks'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - at > 3000) throw new Error('no tasks event');
+    assert.match(text, /event: tasks\ndata: \{\}\n\n/);
+  } finally {
+    req.destroy();
+    server.close();
+  }
+});
