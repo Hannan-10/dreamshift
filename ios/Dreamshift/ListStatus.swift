@@ -2,7 +2,7 @@ import Foundation
 
 /// The chat list's status while it updates (web/liststatus.cases.json, the same cases as Android's ListStatus.kt): the
 /// list on screen stays, and the status says only what matters. An update that is quick, or a list that is recent,
-/// shows nothing; a slow update shows a small sync mark by the page title (`sync`); a slow update of an old list says
+/// shows nothing; a slow update shows a small sync mark at the end of the search field (`sync`); a slow update of an old list says
 /// from when the list is (`stale`, StaleNote); then offline and errors. No list yet: the shadow rows say it.
 enum ListStatus {
     enum Show: String { case none, sync, stale, offline, error }

@@ -1,5 +1,5 @@
 {
-  "about": "The phone apps' chat list status while the list updates (iPhone ListStatus.swift, Android ListStatus.kt; both run every case). The list on screen stays; the status says only what matters: nothing while an update is quick or the list is recent, a small sync mark by the page title once an update takes longer than syncAfterMs, the old list's time once the list on screen is older than staleAfterMs and the update takes that long, and offline or an error after that. listAgeMs null: no list yet (the shadow rows say it).",
+  "about": "The phone apps' chat list status while the list updates (iPhone ListStatus.swift, Android ListStatus.kt; both run every case). The list on screen stays; the status says only what matters: nothing while an update is quick or the list is recent, a small sync mark at the end of the list's search field (where Clear sits once there is text) once an update takes longer than syncAfterMs, the old list's time once the list on screen is older than staleAfterMs and the update takes that long, and offline or an error after that. listAgeMs null: no list yet (the shadow rows say it).",
   "syncAfterMs": 800,
   "staleAfterMs": 600000,
   "cases": [

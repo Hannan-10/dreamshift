@@ -1002,7 +1002,7 @@ shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 shot 4f-task-list-stale 8 -demoStaleList 1
 # The server updates itself (it said so on the push stream before it stopped): the calm note instead of "Offline".
 shot 4h-task-list-updating 8 -demoRestart 1
-# A slow update of a recent list: the small sync mark in the bar, left of its buttons (ListStatus `sync`).
+# A slow update of a recent list: the small sync mark at the end of the search field (ListStatus `sync`).
 shot 4j-task-list-syncing 8 -demoSyncing 1
 # Opening on an old list: shadow rows in its place until the new list is in.
 shot 4g-task-list-shadow 8 -demoShadow 1

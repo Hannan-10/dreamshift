@@ -806,8 +806,8 @@ struct TaskListView: View {
     /// The update has taken longer than ListStatus.syncAfterMs: slow enough to say so.
     @State private var slowUpdate = false
 
-    /// The list's status while it updates (ListStatus, web/liststatus.cases.json): `sync` is the small mark in the bar
-    /// (`SyncMarkItem`), the others the note at the bottom (`status`). The shadow rows, or the saved list being read at the
+    /// The list's status while it updates (ListStatus, web/liststatus.cases.json): `sync` is the small mark at the end
+    /// of the search field (`SearchField.syncing`), the others the note at the bottom (`status`). The shadow rows, or the saved list being read at the
     /// start, say it already.
     private var listShow: ListStatus.Show {
         if store.shadowing || store.restoring { return .none }
@@ -1316,7 +1316,7 @@ struct TaskListView: View {
             .scrollContentBackground(.hidden)
             .background(Palette.bg)
             .environment(\.defaultMinListRowHeight, 56)
-            .pinnedSearch($searchText, prompt: tr("Search chats"))
+            .pinnedSearch($searchText, prompt: tr("Search chats"), syncing: !onTilePage && listShow == .sync)
             .task(id: "\(section.rawValue)|\(searchQuery)") {
                 guard section == .archived else { return }
                 let q = searchQuery
@@ -1334,8 +1334,6 @@ struct TaskListView: View {
             // A tile page swaps the list in place (no push), so iOS's own swipe from the left edge has nothing to pop.
             .edgeSwipeBack(enabled: onTilePage) { backToChats() }
             .toolbar {
-                // A slow update of the list: a small mark in the bar, left of its buttons (ListStatus `sync`).
-                if !onTilePage && listShow == .sync { SyncMarkItem() }
                 if onTilePage {
                     // A tile page (Later, Scheduled, Archived): back to Chats.
                     ToolbarItem(placement: .topBarLeading) {
@@ -2691,18 +2689,8 @@ private struct SystemNoticeBanner: View {
 }
 
 /// The list updates and it takes a while (ListStatus `sync`): the update mark, quiet and still, with the shimmer of
-/// things that load, in the bar left of its buttons. Not a button: on iOS 26 without the glass capsule of the bar's
-/// buttons, so it never reads as one.
-struct SyncMarkItem: ToolbarContent {
-    var body: some ToolbarContent {
-        if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarTrailing) { SyncMark() }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) { SyncMark() }
-        }
-    }
-}
-
+/// things that load, at the end of the list's search field (`SearchField.syncing`). Not a button. In the bar it took
+/// the room of the page's large title (Chats became "Ch…").
 struct SyncMark: View {
     var body: some View {
         Image(systemName: "arrow.triangle.2.circlepath")
