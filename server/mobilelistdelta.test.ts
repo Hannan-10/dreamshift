@@ -14,6 +14,7 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+process.env.TASKDESK_STREAM_LIST_GAP_MS = '50';
 after(() => {
   store.flushTasks(); // written before the folder goes
   fs.rmSync(dir, { recursive: true, force: true });
@@ -72,6 +73,81 @@ test('the phone list: only what changed since the ETag the phone sends, the whol
     const cd = await get('&for=phone&delta=1', compact.etag);
     assert.deepEqual((cd.body as { changed: Item[] }).changed.map((t) => `${t.id}:${t.title}`), [`${b.id}:Renamed again`]);
   } finally {
+    server.close();
+  }
+});
+
+test('the push stream with `?list=<ETag>`: a `tasks` event carries what changed since that list, the next one since the list after it', async () => {
+  const server = http.createServer(mobileHandler(async () => {}, () => {}, async (_req, ctx) => ctx));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const auth = { authorization: `Bearer ${mobileToken()}` };
+  const first = await fetch(`${base}/api/tasks?archived=none&for=phone&delta=1`, { headers: auth });
+  const etag = first.headers.get('etag') ?? '';
+  const have = (await first.json()) as Item[];
+  const events: { event: string; data: string }[] = [];
+  const req = http.get(`${base}/api/stream?list=${encodeURIComponent(etag)}`, { headers: auth });
+  const res = await new Promise<http.IncomingMessage>((r) => req.on('response', r));
+  let buf = '';
+  res.setEncoding('utf8');
+  res.on('data', (chunk: string) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (event) events.push({ event, data: data ?? '' });
+    }
+  });
+  const until = async (what: string, ok: () => boolean) => {
+    for (let t = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error(`timed out: ${what}`);
+  };
+  const lists = () => events.filter((e) => e.event === 'tasks').map((e) => JSON.parse(e.data) as { etag?: string; from?: string; changed?: Item[]; gone?: string[] });
+  try {
+    await until('hello', () => events.some((e) => e.event === 'hello'));
+    const t = have[0];
+    store.updateTask(t.id, { title: 'Changed over the stream' });
+    await until('an inline change', () => lists().length > 0);
+    const d1 = lists()[0];
+    assert.equal(d1.from, etag);
+    assert.deepEqual(d1.changed?.map((x) => `${x.id}:${x.title}`), [`${t.id}:Changed over the stream`]);
+    assert.deepEqual(d1.gone, []);
+    // The same as the phone's own load now: its ETag and the list.
+    const now = await fetch(`${base}/api/tasks?archived=none&for=phone`, { headers: auth });
+    assert.equal(d1.etag, now.headers.get('etag'));
+
+    const gone = have[1];
+    store.deleteTask(gone.id);
+    await until('the next change', () => lists().length > 1);
+    const d2 = lists()[1];
+    assert.equal(d2.from, d1.etag, 'the next change starts from the list the last one made');
+    assert.deepEqual(d2.gone, [gone.id]);
+    assert.deepEqual(d2.changed, []);
+  } finally {
+    req.destroy();
+    server.close();
+  }
+});
+
+test('the push stream without `?list=`: `tasks` stays the plain signal', async () => {
+  const server = http.createServer(mobileHandler(async () => {}, () => {}, async (_req, ctx) => ctx));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const req = http.get(`${base}/api/stream`, { headers: { authorization: `Bearer ${mobileToken()}` } });
+  const res = await new Promise<http.IncomingMessage>((r) => req.on('response', r));
+  let text = '';
+  res.setEncoding('utf8');
+  res.on('data', (c: string) => (text += c));
+  try {
+    for (let t = Date.now(); !text.includes('event: hello'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t > 3000) throw new Error('no hello');
+    const t = store.createTask({ prompt: 'plain', cwd: dir, model: '' });
+    store.updateTask(t.id, { status: 'input' });
+    for (let at = Date.now(); !text.includes('event: tasks'); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - at > 3000) throw new Error('no tasks event');
+    assert.match(text, /event: tasks\ndata: \{\}\n\n/);
+  } finally {
+    req.destroy();
     server.close();
   }
 });
