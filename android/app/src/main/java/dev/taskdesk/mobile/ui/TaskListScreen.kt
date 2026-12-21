@@ -284,7 +284,8 @@ fun TaskListScreen(
     // from the tiles under the list as pages of their own (`sub`), with a way back.
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
     val sub = segment in SUB_VIEWS
-    var searching by remember(segment) { mutableStateOf(false) }
+    // Screenshots (`--ez demoSyncing true`): the Chats list opens with its search field, where the sync mark shows.
+    var searching by remember(segment) { mutableStateOf(pick == null && !sub && dev.taskdesk.mobile.ListStatus.demo == dev.taskdesk.mobile.ListStatus.Show.SYNC) }
     var query by remember(segment) { mutableStateOf("") }
     var renamingTask by remember { mutableStateOf<TaskItem?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -363,8 +364,6 @@ fun TaskListScreen(
             ) else TopAppBar(
                 title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    // A slow update of the list: a small mark left of the bar's buttons (ListStatus `SYNC`), like the iPhone.
-                    if (listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC) SyncMark()
                     IconButton(onClick = { if (searching) closeSearch() else searching = true }) {
                         Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, tr("Search chats"), tint = if (searching) p.info else p.inkMuted)
                     }
@@ -399,7 +398,10 @@ fun TaskListScreen(
                 }
                 SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             } else if (searching) {
-                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // A slow update of the list: a small mark at the search field's end while it is empty (ListStatus
+                // `SYNC`), like the iPhone; not in the top bar, where it squeezed the title.
+                SearchField(query, { query = it }, tr("Search chats"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    syncing = !sub && listShow == dev.taskdesk.mobile.ListStatus.Show.SYNC)
             }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { TeamRule.viewFor(it, viewer) == View.INPUT } else 0
@@ -1374,7 +1376,7 @@ private fun FilterItem(label: String, on: Boolean, pick: () -> Unit) {
 }
 
 /** The list updates and it takes a while (ListStatus `SYNC`): the update mark, quiet and still, with the shimmer of things
- *  that load, in the top bar left of its buttons. Not a button (the iPhone's SyncMark). */
+ *  that load, at the end of the list's search field (SearchField `syncing`). Not a button (the iPhone's SyncMark). */
 @Composable
 fun SyncMark() {
     val p = LocalPalette.current

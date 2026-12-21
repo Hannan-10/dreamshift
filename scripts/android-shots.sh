@@ -121,7 +121,8 @@ sleep 1
 shot 8-task-list-updating
 adb shell am force-stop "$pkg"
 
-# The task list during a slow update (ListStatus): the small sync mark in the top bar, then an old list's line.
+# The task list during a slow update (ListStatus): the small sync mark at the end of the open search field, then an
+# old list's line.
 adb shell am start -n "$activity" --ez demo true --ez demoSyncing true
 for attempt in $(seq 1 15); do
   if dump_ui && grep -Fq 'Updating…' "$out/ui.xml"; then break; fi
